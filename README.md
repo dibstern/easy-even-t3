@@ -1,1 +1,67 @@
-# easy-even-t3
+# easy-even-t3 · Tailtalk for Even G2
+
+Tailtalk is a personal T3 Code client for the Even Realities phone app and glasses. It builds on [T3 Code G2](https://github.com/xrehpicx/t3-g2) by Raj Sharma under the included MIT licence. This fork adds a personal installer, one-field pairing, HTTPS tailnet validation and T3 local speech recognition. It is independent of Even and T3.
+
+## First run on your Mac
+
+1. Use Node 24 with npm, the current T3 CLI and a running T3 Code host. Check `node -v`, `t3 --version` and `tailscale status` in Terminal. Sign in to the same tailnet on your iPhone and Mac. Enable MagicDNS and HTTPS certificates in Tailscale. Keep the Mac awake. Choose and download a local speech model in T3 and test dictation there.
+2. Pair the G2 to your iPhone. Sign in at [Even Hub](https://hub.evenrealities.com/login) using the same account, force-quit and reopen the Even app. Use version 2.2.10 or later.
+3. On the Mac running T3, open Terminal or connect over SSH. Run these commands once.
+
+   ```bash
+   git clone https://github.com/dibstern/easy-even-t3.git
+   cd easy-even-t3
+   bash Setup.command
+   ```
+
+   This installs the locked dependencies on first run, runs T3 pairing with read and operate permissions, creates Tailtalk-Personal.ehpk and opens a temporary HTTPS preview on your tailnet. By default T3 uses port 443 and the preview uses 8443. To change them, run e.g. `T3_PORT=9443 QR_PORT=8444 bash Setup.command`. If your Tailscale CLI is elsewhere, set TAILSCALE_BIN and make sure T3 can find it on PATH.
+4. When Serve is ready, open Even Hub → developer tools → Scan QR on the phone. The launcher prints the preview URL and copies it to the Mac clipboard. Paste it into Dev Preview → Link if available, or scan the QR in Terminal. Even documents [manual Link issues](https://hub.evenrealities.com/docs/get-started/quickstart/hardware) on some app versions. Check the machine name, enter only the private pairing code and tap Connect. Grant network and G2 microphone access when prompted. Use Machines → Test to check the connection and speech model.
+5. Keep Terminal open while using QR preview. Ctrl-C stops the preview. T3's own HTTPS mapping persists. Re-run the command to reopen preview. If already connected, ignore the fresh token and let it expire. For package generation alone, run `bash Setup.command --pack-only`.
+
+### Clipboard shortcuts
+
+In the running Terminal, type a letter and press Return.
+
+| Key | Copies |
+| --- | --- |
+| U | The Even Hub preview URL, without credentials |
+| C | The private one-time T3 code |
+| P | The full private T3 pairing URL for the Machines field |
+
+Over SSH the clipboard belongs to the host Mac. Select the printed preview URL in your SSH client to copy it locally. On the phone, Machines → Even Hub preview → Copy URL copies the same clean address during HTTPS preview. If the WebView blocks clipboard access, long-press the displayed address. Opening it in Safari alone does not connect the G2.
+
+For updates stop the preview, then run `git pull --ff-only && npm ci && bash Setup.command` in the checkout.
+
+The QR contains the preview address. The personal package contains the T3 HTTPS origin. Neither contains the one-time token. The app saves the session on the phone. Keep the terminal output, pairing link, and personal package private.
+
+## Use the glasses
+
+- Pin a thread in T3 or tap a chat in the phone's Threads tab. Swipe on the glasses to browse and tap to open. Read streaming replies and answer requests in the thread.
+- Hold the touchpad to speak and release. The countdown lets you cancel from the menu or swipe to send immediately. Tap then hold for the menu and choose Record hands-free to keep recording. Tap to send. The recording limit is one minute.
+- Use Voice on your phone to set the cancellation delay, reply instructions and new-thread defaults. Choose + New thread on the glasses to dictate a new task. Select the intended project and check the agent permission mode in advance.
+- A dictated message can steer a running agent. No transcript approval step follows recording. Start with a harmless query. Use Try the demo for navigation without a server.
+
+## Other ways to pair
+
+The generic Tailtalk.ehpk has no host embedded. On your running T3 machine run:
+
+    t3 pair --tailscale --scope orchestration:read --scope orchestration:operate
+
+Paste the single complete Pairing URL into Machines and confirm the destination. The same field also accepts T3 app links. With a personal build for this machine, the Token alone works. A bare token cannot identify an unknown server. To add another host, use its full link. T3 Connect approval codes are different.
+
+For an installed build use the Even Hub portal's private testing workflow under your own developer account. The sample package ID com.dibstern.tailtalk may need to be changed in app.json to match your account namespace before packing. No release was uploaded. QR preview is the quickest route.
+
+## Troubleshooting
+
+- If the code expired, run the pairing command again and use the new Token for the same host and port. If the hostname or port changed, regenerate the personal package. Avoid scanning the QR produced by a standalone T3 command in Even Hub.
+- If preview fails, confirm that Tailscale Serve is enabled, the preview port is available and your tailnet rules allow both ports. Try opening the preview address in Safari to check reachability. Pair in Even Hub so you have the glasses bridge.
+- If Machines → Test reports a missing model, install one on the T3 host. A recent host with native local voice and PCM16 upload support is required. Speech errors stop dispatch. There is no cloud speech fallback.
+- Swipe left on a machine to forget it locally. Revoke access in T3 Settings → Sharing & access. To remove the default T3 mapping created by this setup, use `tailscale serve --https=443 --set-path=/ off` only if that mapping is no longer needed. Adjust the port for a custom mapping.
+
+## Development
+
+Node 24. Run `npm ci`, `npm test` and `npm run pack`. The latter runs TypeScript, Vite, a network whitelist check and the Even Hub packer. Setup.command builds the current checkout each time. The browser demo is available at /#demo with npm run dev. No Mac helper is needed at runtime for an installed package.
+
+Verified with 214 tests, package generation, a simulated CLI and a mobile Chromium pairing smoke test using mocked HTTP responses. Live T3, Tailscale, iOS and G2 hardware still need an on-device test.
+
+References: [T3 remote access](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md), [Even hardware setup](https://hub.evenrealities.com/docs/get-started/quickstart/hardware), [t3-even](https://github.com/Nsttt/t3-even), [t3-glasses](https://github.com/gerdums/t3-glasses).
