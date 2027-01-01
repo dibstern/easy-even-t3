@@ -1,3 +1,6 @@
+import { selection, type Pick } from '../choices'
+import { transcribe } from './speech'
+import { canOperate, ReadOnlyError } from './launch'
 import type { Net } from '../net'
 import { applyEvent, currentStep, type PendingRequest, fromSnapshot as liveFromSnapshot, type ThreadEvent, type ThreadLive } from './activity'
 import { AuthError, fetchThread } from './http'
@@ -65,6 +68,7 @@ export class Machine {
   private fallback: ReturnType<typeof setInterval> | undefined
   private lastLive = 0
   private firstSnapshot = true
+  private configAt = 0
   private configCache: Promise<ServerConfig> | null = null
   private watched = new Map<string, Watched>()
   insights: Insights = emptyInsights()
@@ -245,11 +249,42 @@ export class Machine {
     return [...this.shell.projects.values()].sort((a, b) => a.title.localeCompare(b.title))
   }
 
-  config(): Promise<ServerConfig> {
-    this.configCache ??= rpc<Parameters<typeof parseServerConfig>[0]>(this.net, this.session, 'server.getConfig', {})
-      .then(parseServerConfig)
-      .catch(error => { this.configCache = null; throw error })
-    return this.configCache
+  config(refresh: 'cached'|'check'|'discover' = 'cached'): Promise<ServerConfig> {
+    if (refresh === 'cached' && this.configCache && Date.now()-this.configAt < 20000) return this.configCache
+    this.configAt = Date.now()
+    const next = (async () => {
+      if (refresh !== 'cached') {
+        // Explicit discovery may start provider sessions. Background checks only refresh health.
+        await rpc(this.net,this.session,'server.refreshProviders',refresh === 'discover'
+          ? {fresh:true,refreshModels:true} : {}).catch(error=>{if(refresh==='discover')throw error})
+      }
+      return parseServerConfig(await rpc<Parameters<typeof parseServerConfig>[0]>(this.net,this.session,'server.getConfig',{}))
+    })()
+    this.configCache = next
+    void next.catch(()=>{if(this.configCache===next)this.configCache=null})
+    return next
+  }
+
+  transcribe(wav:Uint8Array) {
+    if (!canOperate(this.session)) throw new ReadOnlyError()
+    return this.guard(()=>transcribe(this.net,this.session,wav))
+  }
+
+  threadSelection(id:string) { return this.shell.threads.get(id)?.modelSelection }
+
+  async changeModel(id:string, pick:Pick, expected:NonNullable<ReturnType<Machine['threadSelection']>>) {
+    if (!canOperate(this.session)) throw new ReadOnlyError()
+    const config=await this.config()
+    const current=this.threadSelection(id)
+    const view=this.thread(id)
+    if(!current || !view || JSON.stringify(current)!==JSON.stringify(expected)) throw Error('Thread changed. Reopen settings.')
+    if(isBusy(view.status) || view.needsInput || view.runStartedAt) throw Error('Wait for this thread to finish.')
+    const modelSelection=selection(pick,config,current)
+    const type=current.instanceId===modelSelection.instanceId?'thread.model-selection.set':'provider.switch'
+    await this.guard(()=>rpc(this.net,this.session,'orchestration.dispatchCommand',{
+      type, commandId:crypto.randomUUID(), threadId:id,modelSelection,
+    }))
+    void this.poll()
   }
 
   /**

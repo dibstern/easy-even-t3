@@ -1,3 +1,4 @@
+import { forProject, profile, sameChoice, saveChoice, type Profile } from './choices'
 import type { Net } from './net'
 import { DEFAULT_SETTINGS, loadSettings, normalizePages, pagePrompt, saveSettings, UPDATE_RULE, threadPageId, type NewThreadSettings, type Page, type PageUpdates, type ThreadPage } from './settings'
 import { CANDIDATE_ORIGINS } from './config'
@@ -267,6 +268,19 @@ export class Fleet {
     await this.updateSettings({ threadPages: this.state.settings.threadPages.map(p => (p.id === id ? { ...p, title } : p)) })
   }
 
+  async choose(p:Profile) {
+    if(this.defaultMachine?.id!==p.machineId) throw Error('Machine changed. Reopen settings.')
+    const s=this.state.settings
+    await this.updateSettings(saveChoice(s,p))
+  }
+
+  async toggleFavourite(p:Profile) {
+    const items=this.state.settings.favourites
+    const next=items.filter(x=>!sameChoice(x,p))
+    if(next.length===items.length) next.unshift(p)
+    await this.updateSettings({favourites:next})
+  }
+
   async updateSettings(patch: Partial<NewThreadSettings>) {
     const settings = { ...this.state.settings, ...patch }
     this.state = { ...this.state, settings }
@@ -282,6 +296,13 @@ export class Fleet {
 
   /** Coalesces bursts of stream events so the glasses are not redrawn faster than BLE can follow. */
   private recompute(immediate = false) {
+    const id=this.defaultMachine?.id
+    const s=this.state.settings
+    if(id && id!==s.choiceMachine) {
+      const pick=!s.choiceMachine?profile(s,id):s.profiles.find(x=>x.machineId===id)??forProject(s,id,'scratch')
+      this.state={...this.state,settings:{...s,...saveChoice(s,pick)}}
+      void saveSettings(this.store,this.state.settings)
+    }
     const run = () => {
       this.flush = undefined
       const machines = [...this.machines.values()]

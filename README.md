@@ -2,15 +2,27 @@
 
 Tailtalk is a personal T3 Code client for the Even Realities phone app and glasses. It builds on [T3 Code G2](https://github.com/xrehpicx/t3-g2) by Raj Sharma under the included MIT licence. This fork adds a personal installer, one-field pairing, HTTPS tailnet validation and T3 local speech recognition. It is independent of Even and T3.
 
-## Promote the uploaded Tailtalk build to Beta
+## Thread controls in 1.1.0
+
+- Open **Voice** on the phone. Pick a project, provider, model, effort and permissions. Tailtalk remembers these per machine and project. New projects start with approvals required. Check existing saved permissions before sending. Save a favourite to recall a combination in one tap.
+- **Provider logins** shows the status and model count reported by the Mac. After signing in on the Mac, use **Refresh models** to request fresh discovery. The app checks provider health automatically while Voice is visible. If you see only one model, check which providers are installed and enabled in T3. Effort is available only for models that report choices.
+- On G2 open **+ New thread**, swipe to a field, tap to open it and swipe and tap to choose. Double tap to go back. From the settings list, hold to speak. Use **Favourites** or the tap-and-hold menu for saved combinations.
+- Try “New thread in Pact using Codex with high effort. Task: Summarise the latest commit.” Use names and levels available on your Mac. If a provider has several models and no clear default, say the model name. Swipe to review, tap to confirm or double tap to cancel. Omit the task to save settings, then hold again to dictate. Speech cannot directly set permissions.
+- To change an idle chat, use **Voice → Existing thread** or the glasses thread menu → **Model and effort**. Choose **Apply to thread**. Switching providers can share conversation history with the new provider. Active chats, pending requests and read-only pairings cannot be edited.
+
+## Build and promote the personal beta
 
 From this checkout, run `npm ci --ignore-scripts` after pulling the new CLI version. If you already signed in to Even Hub for Glance on the same Mac account, reuse that login. Otherwise run `npx evenhub login`.
 
 ```bash
+npm run beta:pack
+npm run beta:upload
 npm run beta:status
 npm run beta:promote
 npm run beta:status
 ```
+
+Run the build on the T3 Mac with Node 24. It reads the Mac’s DNS name from `tailscale status --json` and uses port 9443. Override with `T3_HOST` (MagicDNS hostname only) and `T3_PORT` if needed. The package contains the hostname, so keep it private. It contains no pairing code. If you already have the package, replace the pack and upload steps with `npm run beta:upload -- "$HOME/Downloads/Tailtalk-Studio-1.1.0.ehpk"`.
 
 Status lists the uploaded versions and testers for com.dibstern.tailtalk. Before promoting, check the version in package.json is already uploaded. Promotion moves that version into the app's beta slot and replaces any previous beta. It does not build, upload or publish publicly. Confirm the beta version and your Active tester status, then install from Me → Beta tester in Even Realities. If your account is missing, use `npx evenhub testers add you@example.com --package-id com.dibstern.tailtalk` with your own email and accept the email invitation.
 
@@ -93,7 +105,7 @@ The QR contains the preview address. The personal package contains the T3 HTTPS 
 - Pin a thread in T3 or tap a chat in the phone's Threads tab. Swipe on the glasses to browse and tap to open. Read streaming replies and answer requests in the thread.
 - Hold the touchpad to speak and release. The countdown lets you cancel from the menu or swipe to send immediately. Tap then hold for the menu and choose Record hands-free to keep recording. Tap to send. The recording limit is one minute.
 - Use Voice on your phone to set the cancellation delay, reply instructions and new-thread defaults. Choose + New thread on the glasses to dictate a new task. Select the intended project and check the agent permission mode in advance.
-- A dictated message can steer a running agent. No transcript approval step follows recording. Start with a harmless query. Use Try the demo for navigation without a server.
+- A dictated message can steer a running agent. Ordinary dictation sends after the cancellation delay. Only explicit new-thread setup commands have a review step. Start with a harmless query. Use Try the demo for navigation without a server.
 
 ## Other ways to pair
 

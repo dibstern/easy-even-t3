@@ -3,6 +3,7 @@ export type ThreadStatus =
   | 'completed' | 'interrupted' | 'failed' | 'cancelled' | 'rolled_back'
 
 export interface ThreadShell {
+  modelSelection?: import('./serverConfig').Selection
   id: string
   projectId: string
   title: string

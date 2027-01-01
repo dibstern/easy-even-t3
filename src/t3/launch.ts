@@ -1,3 +1,4 @@
+import { selection } from '../choices'
 import { transcribe } from './speech'
 import type { NewThreadSettings } from '../settings'
 import type { Net } from '../net'
@@ -40,9 +41,7 @@ async function resolveProject(net: Net, session: Session, projectId: string): Pr
 }
 
 export function pickModel(settings: NewThreadSettings, config: ServerConfig | null) {
-  if (settings.instanceId && settings.model) return { instanceId: settings.instanceId, model: settings.model }
-  if (config?.defaultModel) return config.defaultModel
-  throw new Error('No model configured. Pick one in settings.')
+  return selection(settings,config)
 }
 
 export interface LaunchInput {

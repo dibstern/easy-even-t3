@@ -1,3 +1,4 @@
+import {selection, type Pick as ModelPick} from '../choices'
 import type { Net } from '../net'
 import { currentStep, type PendingRequest, type ThreadLive } from './activity'
 import { sortTasks, type Insights, type ResetOutcome } from './insights'
@@ -29,7 +30,7 @@ const message = (role: 'user' | 'assistant', text: string, msAgo = 0, streaming 
 
 function thread(id: string, title: string, status: ThreadStatus, project: string, updatedMsAgo: number, extra: Partial<ThreadShell> = {}): ThreadShell {
   return {
-    id, title, status, projectId: project, pinnedAt: iso(86_400_000), pinOrderKey: id,
+    modelSelection:{instanceId:"demo",model:"demo-model"},id, title, status, projectId: project, pinnedAt: iso(86_400_000), pinOrderKey: id,
     createdAt: iso(86_400_000), updatedAt: iso(updatedMsAgo), archivedAt: null, deletedAt: null,
     pendingRuntimeRequest: null, lineage: { relationshipToParent: null }, ...extra,
   }
@@ -277,7 +278,21 @@ export class DemoMachine extends Machine {
   }
   override config(): Promise<ServerConfig> {
     const model = this.showcase ? 'claude-sonnet-5-5' : 'demo-model'
-    return Promise.resolve({ models: [{ instanceId: 'demo', provider: this.showcase ? 'Claude' : 'Demo', slug: model, name: this.showcase ? 'Claude Sonnet 5.5' : 'Demo model' }], defaultModel: { instanceId: 'demo', model }, defaultRuntimeMode: 'full-access' })
+    return Promise.resolve({
+      providers:[{id:'demo',name:'Demo',status:'Simulated',count:2}],
+      models:[{instanceId:'demo',provider:this.showcase?'Claude':'Demo',slug:model,name:this.showcase?'Claude Sonnet 5.5':'Demo model',
+        effort:{id:'effort',options:[{id:'low',label:'Low'},{id:'high',label:'High'}]}},
+        {instanceId:'demo',provider:'Demo',slug:'fast',name:'Demo fast'}],
+      defaultModel:{instanceId:'demo',model}, defaultRuntimeMode:'approval-required',
+    })
+  }
+
+  override async changeModel(id:string,pick:ModelPick) {
+    const t=this.threads.get(id)
+    if(!t) throw Error('Missing demo thread.')
+    t.shell.modelSelection=selection(pick,await this.config(),t.shell.modelSelection)
+    this.publish()
+    this.changed()
   }
 
   private changed() { this.onChange() }

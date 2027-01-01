@@ -4,10 +4,15 @@ import type { Store } from './t3/session'
 
 export type RuntimeMode = 'approval-required' | 'auto-accept-edits' | 'auto' | 'full-access'
 
-/** Where new threads are created and how they run. Edited on the phone, never on the glasses. */
+import type { Profile } from './choices'
+/** New thread choices are shared by the phone and glasses. */
 export interface NewThreadSettings {
   /** A project id, or 'scratch' for a "no project" thread. */
   projectId: string
+  effort:string
+  choiceMachine:string
+  profiles:Profile[]
+  favourites:Profile[]
   /** Empty means "use the server's default model". */
   instanceId: string
   model: string
@@ -173,10 +178,10 @@ export const RUNTIME_MODES: Array<{ value: RuntimeMode; label: string }> = [
 const DEFAULT_LIST_FIELDS: ListField[] = ['activity', 'machine']
 
 export const DEFAULT_SETTINGS: NewThreadSettings = {
-  projectId: 'scratch',
+  projectId: 'scratch', effort:'', choiceMachine:'', profiles:[], favourites:[],
   instanceId: '',
   model: '',
-  runtimeMode: 'full-access',
+  runtimeMode: 'approval-required',
   voicePrompt: DEFAULT_VOICE_PROMPT,
   sendDelay: DEFAULT_SEND_DELAY,
   density: 'comfortable',
@@ -200,7 +205,11 @@ const upgradePrompt = (prompt: string) => (!prompt || OLD_VOICE_PROMPTS.includes
 export function normalizeSettings(raw: unknown): NewThreadSettings {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof NewThreadSettings, unknown>>
   const text = (value: unknown, fallback: string) => (typeof value === 'string' ? value : fallback)
+  const choices=(v:unknown):Profile[]=>Array.isArray(v)?v.filter(x=>x && isRuntime(x.runtimeMode) &&
+    ['machineId','projectId','instanceId','model','effort'].every(k=>typeof x[k]==='string')):[]
   return {
+    profiles:choices(o.profiles), favourites:choices(o.favourites),
+    effort:text(o.effort,''), choiceMachine:text(o.choiceMachine,''),
     projectId: text(o.projectId, DEFAULT_SETTINGS.projectId) || DEFAULT_SETTINGS.projectId,
     instanceId: text(o.instanceId, ''),
     model: text(o.model, ''),

@@ -1,7 +1,7 @@
 {
   "name": "tailtalk",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --mode personal",
@@ -13,7 +13,9 @@
     "typecheck": "tsc --noEmit",
     "pack:personal": "tsc --noEmit && vite build --mode personal && node scripts/pack.mjs --personal",
     "beta:promote": "evenhub promote \"$npm_package_version\" --to beta --package-id com.dibstern.tailtalk",
-    "beta:status": "evenhub ls com.dibstern.tailtalk && evenhub testers --package-id com.dibstern.tailtalk"
+    "beta:status": "evenhub ls com.dibstern.tailtalk && evenhub testers --package-id com.dibstern.tailtalk",
+    "beta:pack": "npm run build && node scripts/studio.mjs",
+    "beta:upload": "node scripts/studio.mjs upload"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16",

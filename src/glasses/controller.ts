@@ -13,6 +13,11 @@ import { isThreadPage, pagePrompt, PAGES, threadPageId, voiceText, type Page, ty
 import { isMissing, RESET_TEXT, type Insights } from '../t3/insights'
 import { families, limitWarnings, visibleLimits, type LimitAccount } from '../t3/limits'
 import { VOICE_ANSWER } from '../t3/send'
+import { Picker } from './picker'
+import { voiceSetup } from '../voiceSetup'
+import { describe, fromSelection, profile, type Profile } from '../choices'
+import type { Selection } from '../t3/serverConfig'
+import { DEMO_ID } from '../t3/demo'
 import { SCRATCH } from '../t3/launch'
 import type { Machine, OpenThread } from '../t3/machine'
 import { isBusy } from '../t3/pinned'
@@ -48,6 +53,8 @@ const MENU_BACK = 8
 const MENU_TASK_RUN = 9
 const MENU_TASK_PAUSE = 10
 const MENU_PAGE_REFRESH = 11
+const MENU_MODEL=15
+const MENU_FAV=60
 /** Menu ids for quick replies: MENU_QUICK + the reply's index. */
 const MENU_QUICK = 40
 /** How long an alert stays in the header. */
@@ -169,7 +176,7 @@ export class GlassesController {
   private pageStream: { id: string; handle: OpenThread } | null = null
   private pageLive: ThreadLive = emptyLive()
   /** What the compose screen starts: a thread, or a thread that becomes a page. */
-  private composeKind: 'thread' | 'page' = 'thread'
+  private composeKind: 'thread' | 'page' | 'edit' = 'thread'
   /** How a page started by voice keeps itself current. */
   private composeUpdates: PageUpdates = 'timer'
   /** How many threads the list has loaded so far; grows by a page as you reach the end. */
@@ -177,7 +184,10 @@ export class GlassesController {
   private listTop = 0
   private tick = 0
   private levels: string[] = []
-  private composeModel = ''
+  private picker:Picker|null=null
+  private original?:Selection
+  private composeGeneration=0
+  private recordingPick?: Profile
   /** The question or approval being answered, and the answers so far. */
   private answer: {
     request: PendingRequest
@@ -869,7 +879,7 @@ export class GlassesController {
    * they are mid-recording or sending, which a tap on the phone must not throw away.
    */
   private async openFromPhone(machineId: string, threadId: string): Promise<boolean> {
-    if (this.recorder.busy || this.sending) return false
+    if (this.recorder.busy || this.sending || this.hold || (this.screen==='compose' && this.picker?.review)) return false
     const thread = this.fleet.machine(machineId)?.thread(threadId)
     if (!thread) return false
     this.answer = null
@@ -928,7 +938,7 @@ export class GlassesController {
     }
     if (this.recorder.busy) return { text: '● opening mic…', brightness: BRIGHT }
     if (this.hold) return { text: `● sending in ${this.hold.left} · swipe: send now · tap+hold: cancel`, brightness: BRIGHT }
-    if (this.sending) return { text: `${spinner(this.tick)} sending voice message…`, brightness: BRIGHT }
+    if (this.sending) return { text: spinner(this.tick)+(this.screen==='compose' && this.composeKind==='edit'?' Applying settings…':' Sending…'), brightness: BRIGHT }
     if (this.notice) return { text: this.notice, brightness: BRIGHT }
     const unseen = !this.scroll.following ? `▼ ${this.scroll.unseen ? `${this.scroll.unseen} new · ` : ''}tap for latest   ` : ''
     const request = this.live.requests[0]
@@ -986,7 +996,7 @@ export class GlassesController {
       { slot: 'body', x: 0, y: rowY(1), w: TEXT_W, h: rowsH(rows), text: loading ? 'Loading…' : bottomAnchor(view.lines, rows) || 'No messages yet.', brightness: MID },
       ...this.barBoxes(bar, rowY(1), rowsH(rows)),
       { slot: 'status', x: 0, y: rowY(1 + rows), w: FULL_W, h: rowsH(1), text: fitWidth(status.text, FULL_W - 4), brightness: status.brightness },
-    ], [...this.voiceMenu(), ...this.alertMenu(), ...this.quickMenu()])
+    ], [...this.voiceMenu(), ...this.alertMenu(), [MENU_MODEL,'Model and effort'], ...this.quickMenu()])
   }
 
   // --- answering ---------------------------------------------------------------------------
@@ -1108,41 +1118,103 @@ export class GlassesController {
 
   // --- compose -----------------------------------------------------------------------------
 
-  private async openCompose(kind: 'thread' | 'page' = 'thread') {
-    this.composeKind = kind
-    this.closeThreadStream()
-    this.closePageStream()
-    this.screen = 'compose'
+  private async openCompose(kind: 'thread' | 'page' | 'edit' = 'thread') {
+    const machine=kind==='edit' && this.current?this.machineOf(this.current):this.fleet.defaultMachine
+    if(!machine) return this.showNotice('Machine unavailable.')
+    if(kind==='edit' && (!this.current || isBusy(this.current.status) || this.current.needsInput))
+      return this.showNotice('Wait for the thread to finish.')
+    const original=kind==='edit' && this.current?machine.threadSelection(this.current.id):undefined
+    if(kind==='edit' && !original)return this.showNotice('Model unavailable. Try again in T3.')
+    this.original=original
+    this.composeKind=kind
+    if(kind!=='edit'){this.closeThreadStream();this.closePageStream()}
+    this.screen='compose'
     this.clearNotice()
-    this.composeModel = ''
+    this.picker=null
+    const generation=++this.composeGeneration
     await this.renderCompose()
-    const machine = this.fleet.defaultMachine
-    if (machine && !this.fleet.state.settings.model) {
-      const config = await machine.config().catch(() => null)
-      this.composeModel = config?.defaultModel?.model ?? ''
-      if (this.screen === 'compose') await this.renderCompose()
+    try {
+      const config=await machine.config()
+      if(this.screen!=='compose'||this.composeGeneration!==generation)return
+      const pick=profile(this.fleet.state.settings,machine.id)
+      this.picker=new Picker(config,original?{...pick,...fromSelection(original,config)}:pick,!!original)
+      await this.renderCompose()
+      if(kind==='thread') void machine.config('check').then(c=>{
+        if(this.picker && this.composeGeneration===generation && this.screen==='compose' && this.picker.option===null && !this.picker.review && !this.recorder.busy && !this.sending) {
+          this.picker.config=c
+          void this.renderCompose()
+        }
+      }).catch(()=>{})
+    } catch(e){
+      if(this.screen!=='compose'||this.composeGeneration!==generation)return
+      this.screen=kind==='edit'?'thread':'list'
+      await this.showNotice(e)
     }
   }
 
+  private composeMachine(){
+    return this.composeKind==='edit' && this.current?this.machineOf(this.current):this.fleet.defaultMachine
+  }
+
   private renderCompose() {
-    const machine = this.fleet.defaultMachine
-    const settings = this.fleet.state.settings
-    const project = settings.projectId === SCRATCH ? 'No project' : machine?.projects().find(p => p.id === settings.projectId)?.title ?? 'Project'
-    const model = settings.model || this.composeModel || 'default model'
-    const status = this.statusRow(false)
-    const body = [
-      `${machine?.record.label ?? '?'}  ·  ${project}`,
-      model,
-      '',
-      ...(this.composeKind === 'page'
-        ? ['Say what this page should show, and how often', 'it should update. A thread builds it and keeps it fresh.']
-        : ['Hold the touchpad and say what you want.', 'Release to start the thread.']),
-    ].map(line => fitWidth(line, FULL_W - 8)).join('\n')
-    return this.draw('compose', [
-      { slot: 'head', x: 0, y: rowY(0), w: FULL_W, h: rowsH(1), text: this.composeKind === 'page' ? '+ New page' : '+ New thread', brightness: BRIGHT },
-      { slot: 'status', x: 0, y: rowY(1), w: FULL_W, h: rowsH(1), text: this.recorder.busy || this.sending || this.hold || this.notice ? status.text : 'double tap to go back', brightness: this.recorder.busy || this.sending || this.hold || this.notice ? status.brightness : DIM },
-      { slot: 'body', x: 0, y: rowY(3), w: FULL_W, h: rowsH(7), text: body, brightness: MID },
-    ], this.voiceMenu())
+    const machine=this.composeMachine()
+    const settings=this.fleet.state.settings
+    const picker=this.picker
+    if(picker && !picker.editing && this.composeKind==='thread' && !picker.review && picker.option===null && !this.recorder.busy && !this.hold && !this.sending)
+      picker.pick=profile(settings,machine?.id??'')
+    const page=this.composeKind==='page'
+    const view=picker?.view(settings,machine?.projects()??[])
+    const status=this.statusRow(false)
+    const active=this.recorder.busy || this.sending || this.hold || this.notice
+    const switching=picker?.editing && this.original?.instanceId!==picker.pick.instanceId
+    const hint=active?status.text:page?'Hold to describe a page · 2x back':switching && picker?.option===null?'Switch may share history · 2x cancel':view?.hint??'Loading models · 2x back'
+    const body=page?['Say what this page should show','and how often it should update.']:view?.body??['Loading…']
+    const title=page?'+ New page':(view?.title??'Thread options')+' · '+(machine?.record.label??'')
+    const menu:Array<[number,string]>=picker?.editing||picker?.review||picker?.option!=null?[]:this.voiceMenu()
+    if(picker && !page && !picker.editing && !picker.review && picker.option===null && !active){
+      settings.favourites.filter(x=>x.machineId===machine?.id).slice(0,9).forEach((p,i)=>{
+        menu.push([MENU_FAV+i,describe(p,machine?.projects()??[],picker.config)])
+      })
+    }
+    return this.draw('compose',[
+      {slot:'head',x:0,y:rowY(0),w:FULL_W,h:rowsH(1),text:fitWidth(title,FULL_W-8),brightness:BRIGHT},
+      {slot:'status',x:0,y:rowY(1),w:FULL_W,h:rowsH(1),text:fitWidth(hint,FULL_W-8),brightness:active?BRIGHT:DIM},
+      {slot:'body',x:0,y:rowY(3),w:FULL_W,h:rowsH(7),text:body.map(line=>fitWidth(line,FULL_W-8)).join('\n'),brightness:MID},
+    ],menu)
+  }
+
+  private async tapCompose(favourite?:Profile) {
+    const picker=this.picker
+    const m=this.composeMachine()
+    if(!picker || !m || this.sending || this.recorder.busy || this.composeKind==='page')return
+    this.clearNotice()
+    try {
+      if(picker.pick.machineId!==m.id)throw Error('Machine changed. Reopen.')
+      if(favourite) {
+        if(favourite.runtimeMode!==picker.pick.runtimeMode) picker.review={pick:favourite,task:''}
+        else await this.fleet.choose(favourite)
+      } else if(picker.review){
+        const {pick,task}=picker.review
+        this.sending=true
+        await this.fleet.choose(pick)
+        picker.pick=pick
+        picker.back()
+        if(task)await this.sendNewThread(undefined,task)
+      } else {
+        const action=picker.tap(this.fleet.state.settings,m.projects())
+        if(action==='star') await this.fleet.toggleFavourite(picker.pick)
+        if(action==='choose' && !picker.editing)await this.fleet.choose(picker.pick)
+        if(action==='apply' && this.current && this.original) {
+          this.sending=true
+          await m.changeModel(this.current.id,picker.pick,this.original)
+          this.screen='thread'
+          this.sending=false
+          return this.showNotice('Model settings applied.')
+        }
+      }
+    } catch(error){this.sending=false;return this.showNotice(error)}
+    finally {this.sending=false}
+    await this.refresh()
   }
 
   // --- notices -----------------------------------------------------------------------------
@@ -1260,12 +1332,15 @@ export class GlassesController {
   }
 
   private async startRecording() {
+    if(this.screen==='compose' && this.composeKind!=='page' &&
+      (!this.picker || this.picker.editing || this.picker.review || this.picker.option!==null))return
     if (this.hold) return
     if (this.screen === 'answer' && this.answer?.request.kind !== 'question') return
     const onPage = this.screen === 'list' && this.page !== null && isThreadPage(this.page)
     if ((this.screen !== 'thread' && this.screen !== 'compose' && this.screen !== 'answer' && !onPage) || this.sending) return
     if (this.recorder.busy && !this.recorder.paused) return
     const resuming = this.recorder.paused
+    if (!resuming && this.screen==='compose' && this.composeKind==='thread') this.recordingPick=this.picker?.pick
     // Open the request socket now so sending on release doesn't wait for a handshake.
     const pageMeta = onPage ? this.threadPage(this.page!) : undefined
     const target = this.screen === 'compose' ? this.fleet.defaultMachine
@@ -1342,16 +1417,31 @@ export class GlassesController {
     await this.showNotice('● sent, the page will update', 3000)
   }
 
-  private async sendNewThread(wav: Uint8Array) {
+  private async sendNewThread(wav?: Uint8Array, confirmed='') {
     const machine = this.fleet.defaultMachine
     if (!machine) throw new Error('No T3 machine paired.')
-    const settings = this.fleet.state.settings
+    const chosen=wav && this.composeKind==='thread'?this.recordingPick:undefined
+    if(chosen && chosen.machineId!==machine.id)throw Error('Machine changed. Reopen.')
+    const settings = {...this.fleet.state.settings,...chosen}
     const stamp = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     const forPage = this.composeKind === 'page'
     const title = forPage ? `Glasses page ${stamp}` : `Glasses ${stamp}`
+    let text=confirmed
+    if(!forPage && wav && machine.id!==DEMO_ID) {
+      const spoken=await machine.transcribe(wav)
+      if(!this.picker || this.picker.pick.machineId!==machine.id || this.fleet.defaultMachine!==machine)throw Error('Machine changed. Reopen.')
+      const request=voiceSetup(spoken,chosen??this.picker.pick,settings,this.picker.config,machine.projects())
+      if(request){
+        this.picker.review=request
+        this.sending=false
+        return this.renderCompose()
+      }
+      text=spoken
+    }
+    if(settings.projectId!==SCRATCH && !machine.projects().some(p=>p.id===settings.projectId))throw Error('Choose an available project.')
     const threadId = await machine.launch({
-      settings, title, text: forPage ? `${pagePrompt(this.composeUpdates)}\n\n${voiceText(settings)}` : voiceText(settings),
-      attachment: { name: `voice-${Date.now()}.wav`, mimeType: 'audio/wav', bytes: wav },
+      settings, title, text: forPage ? `${pagePrompt(this.composeUpdates)}\n\n${voiceText(settings)}` : text+'\n\n'+voiceText(settings),
+      attachment: forPage && wav ? { name: `voice-${Date.now()}.wav`, mimeType: 'audio/wav', bytes: wav } : undefined,
     })
     if (forPage) {
       const id = threadPageId(machine.id, threadId)
@@ -1412,7 +1502,12 @@ export class GlassesController {
     // The glasses' own menu (tap, then long press).
     if (event.menuItemClickEvent) {
       const item = event.menuItemClickEvent.itemID ?? -1
-      if (item === MENU_CANCEL_SEND) {
+      if(item===MENU_MODEL && this.screen==='thread' && !this.sending && !this.recorder.busy && !this.hold) {
+        void this.openCompose('edit')
+      } else if(item>=MENU_FAV && item<MENU_FAV+9 && this.screen==='compose' && !this.hold) {
+        const choice=this.fleet.state.settings.favourites.filter(x=>x.machineId===this.fleet.defaultMachine?.id)[item-MENU_FAV]
+        if(choice)void this.tapCompose(choice)
+      } else if (item === MENU_CANCEL_SEND) {
         if (this.hold) this.hold.cancel()
         else void this.showNotice('Nothing to cancel.', 2000)
       } else if (item >= MENU_PAGE && item < MENU_PAGE + this.pages.length) {
@@ -1463,6 +1558,7 @@ export class GlassesController {
     }
     if (any(T.FOREGROUND_ENTER_EVENT)) { void this.fleet.machine(this.current?.machineId ?? this.fleet.defaultMachine?.id)?.poll(); return }
 
+    if (this.screen==='compose' && this.sending) return
     if (any(T.DOUBLE_CLICK_EVENT)) {
       // Double taps while talking are usually dismissing notifications. Pause on the first; while
       // paused, ignore them so the recording survives a stack of notifications.
@@ -1470,7 +1566,11 @@ export class GlassesController {
       else if (this.recorder.paused) return
       else if (this.screen === 'answer') void this.closeAnswer()
       else if (this.screen === 'thread') void this.closeThread()
-      else if (this.screen === 'compose') { this.screen = 'list'; void this.renderList() }
+      else if (this.screen === 'compose' && !this.sending) {
+        this.clearNotice()
+        if(this.picker?.back()) void this.renderCompose()
+        else {this.screen=this.composeKind==='edit'?'thread':'list'; this.picker=null; void this.refresh()}
+      }
       else if (this.armed) { this.armed = null; void this.renderList() }
       else if (this.page === 'usage' && this.usageDriver) { this.usageDriver = null; this.pageCursor = 0; this.pageTop = 0; void this.renderList() }
       else if (this.page !== this.fleet.state.settings.startPage) this.switchPage(this.fleet.state.settings.startPage)
@@ -1504,6 +1604,7 @@ export class GlassesController {
     }
 
     if (any(T.CLICK_EVENT)) {
+      if(this.screen==='compose'){void this.tapCompose();return}
       if (this.screen === 'status' && this.fleet.state.phase === 'unpaired') { void this.fleet.startDemo(); return }
       if (this.screen === 'list' && this.page === 'usage') void this.tapUsage()
       else if (this.screen === 'list' && this.page === 'dashboard') void this.tapDashboard()
@@ -1521,6 +1622,12 @@ export class GlassesController {
 
     if (text === T.SCROLL_TOP_EVENT || text === T.SCROLL_BOTTOM_EVENT) {
       const up = text === T.SCROLL_TOP_EVENT
+      if(this.screen==='compose' && this.picker && this.composeKind!=='page' && !this.recorder.busy && !this.sending){
+        this.clearNotice()
+        this.picker.move(up?-1:1,this.fleet.state.settings,this.composeMachine()?.projects()??[])
+        void this.renderCompose()
+        return
+      }
       if (this.screen === 'list' && (this.page === 'usage' || this.page === 'tasks' || this.page === 'dashboard')) {
         this.armed = null
         // Move the highlight when there is something to choose, otherwise scroll.
