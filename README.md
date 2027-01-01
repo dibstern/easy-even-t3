@@ -18,6 +18,17 @@ After a reboot sign in to macOS once. Locking the screen is fine. Keep the compu
 - Issue a replacement with `bash Background.command pair`. For a different free port prefix the command with `T3_PORT=9444` and paste the full link.
 - To undo only this setup, remove the mapping with `tailscale serve --https=9443 --set-path=/ off` if it belongs to Tailtalk. Run `t3 service uninstall` only if you no longer need the shared T3 service. Revoke the session separately in T3.
 
+### Recovering after a macOS service startup failure
+
+If T3 Beta reports BootServiceCommandError with exit 125 at the service start step, keep the checkout. From the Mac Studio run `git pull --ff-only && bash Background.command status`. The status check prints the launchd session, checks the T3 plist and shows Tailscale routes without minting credentials.
+
+- With no desktop domain, sign in to the Mac desktop as the intended user, locally or with Screen Sharing. SSH by itself does not create this login.
+- If you are in tmux or SSH and have access to the signed-in desktop, use `bash Background.command desktop`. It opens the installer in Terminal on the Mac display, where the token will appear. Alternatively run `bash Background.command` from a regular Terminal window in the checkout. Use the latter for non-default ports or custom environment settings.
+- The installer can reuse T3's existing LaunchAgent after a failed bootstrap. It avoids unloading a running job. If bootstrap fails again, the native error and status output should help identify the cause. Do not share pairing links, codes or full launchctl dumps.
+- For immediate access while a desktop or foreground T3 server is already running, use `bash Background.command pair`. This does not install the login service. Keep that server running until background setup succeeds.
+
+Run `bash scripts/background.test.sh` to exercise the installer using simulated macOS commands.
+
 ## Optional development preview on your Mac
 
 1. Use Node 24 with npm, the current T3 CLI and a running T3 Code host. Check `node -v`, `t3 --version` and `tailscale status` in Terminal. Sign in to the same tailnet on your iPhone and Mac. Enable MagicDNS and HTTPS certificates in Tailscale. Keep the Mac awake. Choose and download a local speech model in T3 and test dictation there.
