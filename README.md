@@ -2,6 +2,18 @@
 
 Tailtalk is a personal T3 Code client for the Even Realities phone app and glasses. It builds on [T3 Code G2](https://github.com/xrehpicx/t3-g2) by Raj Sharma under the included MIT licence. This fork adds a personal installer, one-field pairing, HTTPS tailnet validation and T3 local speech recognition. It is independent of Even and T3.
 
+## Promote the uploaded Tailtalk build to Beta
+
+From this checkout, run `npm ci --ignore-scripts` after pulling the new CLI version. If you already signed in to Even Hub for Glance on the same Mac account, reuse that login. Otherwise run `npx evenhub login`.
+
+```bash
+npm run beta:status
+npm run beta:promote
+npm run beta:status
+```
+
+Status lists the uploaded versions and testers for com.dibstern.tailtalk. Before promoting, check the version in package.json is already uploaded. Promotion moves that version into the app's beta slot and replaces any previous beta. It does not build, upload or publish publicly. Confirm the beta version and your Active tester status, then install from Me → Beta tester in Even Realities. If your account is missing, use `npx evenhub testers add you@example.com --package-id com.dibstern.tailtalk` with your own email and accept the email invitation.
+
 ## Installed app and automatic startup on macOS
 
 Use this path with a private or beta build. No preview process, Node installation for the plugin, or open Terminal window is needed for an already packaged app.
