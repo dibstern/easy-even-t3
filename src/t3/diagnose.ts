@@ -38,6 +38,7 @@ export async function diagnose(net: Net, session: Session): Promise<DiagStep[]> 
     })
     if (response.status === 401 || response.status === 403) throw new AuthError()
     if (!response.ok) throw new Error(`Server returned ${response.status}`)
+    if ((await response.json()).authenticated !== true) throw new AuthError()
     return 'session accepted'
   }))
 

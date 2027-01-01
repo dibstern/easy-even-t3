@@ -19,7 +19,8 @@ const headers = (session: Session, extra: Record<string, string> = {}) => ({
 })
 
 async function json<T>(response: Response): Promise<T> {
-  if (response.status === 401 || response.status === 403) throw new AuthError()
+  if (response.status === 401) throw new AuthError()
+  if (response.status === 403) throw new Error('T3 denied this action. Check pairing permissions.')
   if (!response.ok) throw new Error(`T3 server returned ${response.status}.`)
   return (await response.json()) as T
 }

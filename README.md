@@ -2,7 +2,23 @@
 
 Tailtalk is a personal T3 Code client for the Even Realities phone app and glasses. It builds on [T3 Code G2](https://github.com/xrehpicx/t3-g2) by Raj Sharma under the included MIT licence. This fork adds a personal installer, one-field pairing, HTTPS tailnet validation and T3 local speech recognition. It is independent of Even and T3.
 
-## First run on your Mac
+## Installed app and automatic startup on macOS
+
+Use this path with a private or beta build. No preview process, Node installation for the plugin, or open Terminal window is needed for an already packaged app.
+
+1. Sign into the [Even publisher portal](https://hub.evenrealities.com/login) using the same account as the phone. Create an app with your .ehpk file. For an existing app, open Builds and upload a new version. The equivalent CLI command for a new project after evenhub login is `evenhub create Tailtalk-Studio.ehpk --package-id com.dibstern.tailtalk --name Tailtalk --tagline "T3 Code on your glasses"`. Use the actual package filename.
+2. Force-quit and reopen Even Realities. Install from Me → Apps → Private builds. Open a private build from your phone. For launch from the glasses menu, promote the build to Beta and enrol yourself as a tester.
+3. On the host Mac, install the current T3 CLI, connect Tailscale and enable MagicDNS and HTTPS certificates. Set Tailscale to launch at login. Finish active work before quitting any standalone T3 server or desktop app that owns the same T3 home. Keep your macOS account logged in.
+4. In the checkout run `git pull --ff-only && bash Background.command`. For a first checkout use `git clone https://github.com/dibstern/easy-even-t3.git && cd easy-even-t3 && bash Background.command`. Run as your regular user. This installs T3's per-user launchd service, checks it is running and requests persistent Tailscale Serve on 9443 with read and operate scopes. It uses T3's normal home and preserves existing network access settings. Check `t3 status` if you have previously enabled LAN or Connect.
+5. Check the machine displayed in Tailtalk. Enter the Token once for a matching personalised build. Use the complete Pairing URL for a generic build or a different port. Close Terminal. Choose Machines → Test to check speech and connectivity. The phone stores its session separately from the QR preview. Expiry, revocation or clearing app data can require a new token.
+
+After a reboot sign in to macOS once. Locking the screen is fine. Keep the computer awake. If T3 desktop offers **Turn off and open**, this disables its duplicate local environment and leaves the service running. See [T3 background service](https://github.com/pingdotgg/t3code/blob/main/docs/user/background-service.md).
+
+- Inspect without issuing credentials with `bash Background.command status`.
+- Issue a replacement with `bash Background.command pair`. For a different free port prefix the command with `T3_PORT=9444` and paste the full link.
+- To undo only this setup, remove the mapping with `tailscale serve --https=9443 --set-path=/ off` if it belongs to Tailtalk. Run `t3 service uninstall` only if you no longer need the shared T3 service. Revoke the session separately in T3.
+
+## Optional development preview on your Mac
 
 1. Use Node 24 with npm, the current T3 CLI and a running T3 Code host. Check `node -v`, `t3 --version` and `tailscale status` in Terminal. Sign in to the same tailnet on your iPhone and Mac. Enable MagicDNS and HTTPS certificates in Tailscale. Keep the Mac awake. Choose and download a local speech model in T3 and test dictation there.
 2. Pair the G2 to your iPhone. Sign in at [Even Hub](https://hub.evenrealities.com/login) using the same account, force-quit and reopen the Even app. Use version 2.2.10 or later.
@@ -62,6 +78,6 @@ For an installed build use the Even Hub portal's private testing workflow under 
 
 Node 24. Run `npm ci`, `npm test` and `npm run pack`. The latter runs TypeScript, Vite, a network whitelist check and the Even Hub packer. Setup.command builds the current checkout each time. The browser demo is available at /#demo with npm run dev. No Mac helper is needed at runtime for an installed package.
 
-Verified with 214 tests, package generation, a simulated CLI and a mobile Chromium pairing smoke test using mocked HTTP responses. Live T3, Tailscale, iOS and G2 hardware still need an on-device test.
+Verified with 217 Vitest tests and two clipboard tests, package generation, a simulated CLI and a mobile Chromium pairing smoke test using mocked HTTP responses. Live T3, Tailscale, iOS and G2 hardware still need an on-device test.
 
 References: [T3 remote access](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md), [Even hardware setup](https://hub.evenrealities.com/docs/get-started/quickstart/hardware), [t3-even](https://github.com/Nsttt/t3-even), [t3-glasses](https://github.com/gerdums/t3-glasses).

@@ -132,7 +132,10 @@ export class Fleet {
 
   private attach(record: MachineRecord) {
     this.machines.get(record.id)?.stop()
-    const machine = new Machine(this.net, record, () => this.recompute(), id => void this.authLost(id))
+    const machine = new Machine(this.net, record, () => this.recompute(), id => {
+      // A delayed rejection from the previous connection must not remove its replacement.
+      if (this.machines.get(id)?.record === record) void this.authLost(id)
+    })
     this.machines.set(record.id, machine)
     machine.start()
   }
