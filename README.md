@@ -12,19 +12,23 @@ Tailtalk is a personal T3 Code client for the Even Realities phone app and glass
 
 ## Build and promote the personal beta
 
-From this checkout, run `npm ci --ignore-scripts` after pulling the new CLI version. If you already signed in to Even Hub for Glance on the same Mac account, reuse that login. Otherwise run `npx evenhub login`.
+From the repository on your T3 Mac, use Node 24 and your existing Even Hub login. Run `npx evenhub login` if needed.
 
 ```bash
-npm run beta:pack
-npm run beta:upload
-npm run beta:status
-npm run beta:promote
-npm run beta:status
+npm run beta:release
 ```
 
-Run the build on the T3 Mac with Node 24. It reads the Mac’s DNS name from `tailscale status --json` and uses port 9443. Override with `T3_HOST` (MagicDNS hostname only) and `T3_PORT` if needed. The package contains the hostname, so keep it private. It contains no pairing code. If you already have the package, replace the pack and upload steps with `npm run beta:upload -- "$HOME/Downloads/Tailtalk-Studio-1.1.0.ehpk"`.
+This pulls fast-forward only, installs locked dependencies, checks the current Even Hub versions, builds and uploads a missing version, promotes it to beta, verifies the channel and shows tester status. It stops on errors. Rerun the same command to resume. It never publishes publicly.
 
-Status lists the uploaded versions and testers for com.dibstern.tailtalk. Before promoting, check the version in package.json is already uploaded. Promotion moves that version into the app's beta slot and replaces any previous beta. It does not build, upload or publish publicly. Confirm the beta version and your Active tester status, then install from Me → Beta tester in Even Realities. If your account is missing, use `npx evenhub testers add you@example.com --package-id com.dibstern.tailtalk` with your own email and accept the email invitation.
+If you already uploaded this version, the command uses the remote build and skips packaging and upload. It cannot verify that a manually uploaded file matches local changes or replace its description. If the version is already beta, it just confirms the channel and reports status. A newer beta blocks rollback.
+
+**For each new build**, update the version in `app.json`, `package.json` and the lockfile together. Add a short description under that exact version in [release-notes.json](release-notes.json). Both upload paths pass that description to Even Hub. A missing, blank or over-500-character entry stops the release. The command never increments versions on retry.
+
+The build reads the Mac’s DNS name from `tailscale status --json` and uses port 9443. Override with `T3_HOST` (MagicDNS hostname only) and `T3_PORT` if needed. Keep the package private because it contains the hostname. It contains no pairing code.
+
+For individual steps use `npm run beta:pack`, `npm run beta:upload`, `npm run beta:promote` and `npm run beta:status`. To upload a prebuilt package, use `npm run beta:upload -- "$HOME/Downloads/Tailtalk-Studio-1.1.0.ehpk"` with a file matching the checkout version.
+
+**Install on G2** from Me → Beta tester → Tailtalk in Even Realities. Install or update manually after each promotion. If your account is missing, run `npx evenhub testers add you@example.com --package-id com.dibstern.tailtalk` with the phone account’s email and accept the invitation. Check for Active status with `npm run beta:status`.
 
 ## Installed app and automatic startup on macOS
 

@@ -15,7 +15,8 @@
     "beta:promote": "evenhub promote \"$npm_package_version\" --to beta --package-id com.dibstern.tailtalk",
     "beta:status": "evenhub ls com.dibstern.tailtalk && evenhub testers --package-id com.dibstern.tailtalk",
     "beta:pack": "npm run build && node scripts/studio.mjs",
-    "beta:upload": "node scripts/studio.mjs upload"
+    "beta:upload": "node scripts/studio.mjs upload",
+    "beta:release": "git pull --ff-only && npm ci --ignore-scripts && node scripts/release.mjs"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16",

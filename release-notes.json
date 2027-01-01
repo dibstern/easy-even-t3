@@ -1,0 +1,5 @@
+{
+  "1.0.0": "Browse T3 Code threads on your G2, read replies and dictate tasks using speech recognition on your Mac.",
+  "1.0.1": "Connect to your Mac over Tailscale using a pairing code. Test the connection and local speech recognition from the phone.",
+  "1.1.0": "Choose a project, provider, model, reasoning effort and permissions on your G2 or phone. Save favourites and recall settings per project. Review spoken setup before starting a thread, change models in idle chats and check provider sign-in status on your phone."
+}

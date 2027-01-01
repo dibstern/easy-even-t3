@@ -1,4 +1,5 @@
 // Personal packaging is independent of T3 pairing. Never invoke t3 pair or embed a token.
+import { metadata, upload } from './release.mjs'
 import { execFileSync } from 'node:child_process'
 import { cpSync, readFileSync, writeFileSync, rmSync, mkdirSync, existsSync } from 'node:fs'
 import { tailnetOrigin } from '../src/t3/pairing.ts'
@@ -9,15 +10,13 @@ const cli = './node_modules/.bin/evenhub'
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' })
 if (process.argv[2] === 'upload') {
   const path = process.argv[3] || file
-  if (!existsSync(path)) throw Error('Missing package. Run npm run beta:pack or pass a file after --.')
-  run(cli, [
-    'upload',
-    path,
-    '--package-id',
-    app.package_id,
-    '-m',
-    'Thread controls, provider status, favourites and spoken setup',
-  ])
+  try {
+    if (!existsSync(path)) throw Error('Missing package. Run npm run beta:pack or pass a file after --.')
+    upload(metadata(), path)
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
 } else {
   const port = Number(process.env.T3_PORT || 9443)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid T3_PORT')
