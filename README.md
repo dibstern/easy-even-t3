@@ -18,6 +18,21 @@ After a reboot sign in to macOS once. Locking the screen is fine. Keep the compu
 - Issue a replacement with `bash Background.command pair`. For a different free port prefix the command with `T3_PORT=9444` and paste the full link.
 - To undo only this setup, remove the mapping with `tailscale serve --https=9443 --set-path=/ off` if it belongs to Tailtalk. Run `t3 service uninstall` only if you no longer need the shared T3 service. Revoke the session separately in T3.
 
+### SSH, tmux and launchd error 125
+
+If macOS rejects both the T3 bootstrap and opening Terminal.app, stay in the original shell and run:
+
+```bash
+git pull --ff-only
+bash Background.command headless
+```
+
+Use the Token printed there in the installed Tailtalk app. This mode never opens a GUI and does not require sudo. It first tries to pair with an active server. Only an explicit no-running-server response permits starting a new one. Other failures such as a Tailscale port conflict are surfaced directly.
+
+When possible it loads a copy of T3's existing login agent in the launchd user domain with the Background session type. The original login file stays untouched. If that cannot be loaded and no service is registered, it tries a detached T3 process on 127.0.0.1 port 3773. The process log stays in the user's Library/Application Support/Tailtalk directory. Do not share logs or tokens publicly.
+
+This recovery is for the current session. A detached process is unsupervised. Neither temporary route installs a system boot daemon. After restarting, sign in to the Mac desktop to load the original T3 login agent if present. Check `bash Background.command status`. If the original agent is absent or fails, run `bash Background.command` in that desktop login. A later SSH-only session may require running headless again. If the plugin already has a valid session, ignore any new pairing code.
+
 ### Recovering after a macOS service startup failure
 
 If T3 Beta reports BootServiceCommandError with exit 125 at the service start step, keep the checkout. From the Mac Studio run `git pull --ff-only && bash Background.command status`. The status check prints the launchd session, checks the T3 plist and shows Tailscale routes without minting credentials.

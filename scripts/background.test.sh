@@ -16,20 +16,27 @@ case "$cmd $1" in
   'id -un') echo tester;;
   'plutil -extract')
     if [[ $2 == Label ]]; then echo com.t3tools.t3code.service; else echo "$HOME/.t3"; fi;;
+  'nohup t3') touch "$HOME/started";;
   'launchctl print')
+    if [[ $2 == user/501 ]]; then exit 0; fi
     if [[ $2 == gui/501 ]]; then [[ $SCENARIO != absent ]]; exit $?; fi
     [[ -f $HOME/started ]] || exit 113
     echo 'state = running';;
   'launchctl bootstrap')
-    if [[ $SCENARIO == denied ]]; then echo 'Bootstrap failed: 125' >&2; exit 125; fi
+    if [[ $SCENARIO == denied || $SCENARIO == fallback ]]; then echo 'Bootstrap failed: 125' >&2; exit 125; fi
     touch "$HOME/started";;
   't3 service')
     if [[ $2 == install ]]; then touch "$HOME/started"; fi;;
-  't3 pair') echo 'Token: MOCK';;
+  't3 pair')
+    if [[ $SCENARIO == occupied ]]; then echo 'Serve port in use' >&2; exit 1; fi
+    if [[ $SCENARIO == remote || $SCENARIO == fallback ]]; then
+      [[ -f $HOME/started ]] || { echo 'No running T3 Code server found.' >&2; exit 1; }
+    fi
+    echo 'Token: MOCK';;
 esac
 MOCK
 chmod +x "$sandbox/mock"
-for cmd in id launchctl plutil t3 tailscale open sleep; do ln -s "$sandbox/mock" "$sandbox/$cmd"; done
+for cmd in id launchctl plutil t3 tailscale open sleep nohup; do ln -s "$sandbox/mock" "$sandbox/$cmd"; done
 run_case() {
   export SCENARIO=$1
   shift
@@ -58,4 +65,18 @@ grep -q '^open -a Terminal .*Background.command' "$HOME/calls"
 run_case absent status
 grep -q '^tailscale serve status' "$HOME/calls"
 if grep -q '^t3 pair' "$HOME/calls"; then exit 1; fi
-echo 'Passed 7 simulated Mac startup and recovery scenarios'
+run_case remote headless
+grep -q '^launchctl bootstrap user/501 ' "$HOME/calls"
+grep -q 'plutil -insert LimitLoadToSessionType -string Background ' "$HOME/calls"
+grep -q 'Token: MOCK' "$HOME/result"
+if grep -Eq '^open |^nohup |^launchctl bootstrap gui/' "$HOME/calls"; then exit 1; fi
+run_case existing headless
+grep -q 'Token: MOCK' "$HOME/result"
+if grep -Eq '^launchctl bootstrap|^nohup ' "$HOME/calls"; then exit 1; fi
+if run_case occupied headless; then exit 1; fi
+grep -q 'Serve port in use' "$HOME/result"
+if grep -Eq '^launchctl bootstrap|^nohup ' "$HOME/calls"; then exit 1; fi
+run_case fallback headless
+grep -q '^nohup t3 serve --host 127.0.0.1 --port 3773' "$HOME/calls"
+grep -q 'Token: MOCK' "$HOME/result"
+echo 'Passed 11 simulated Mac startup and recovery scenarios'

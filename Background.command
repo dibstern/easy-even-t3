@@ -7,7 +7,7 @@ port=${T3_PORT:-9443}
 case "$port" in ''|0*|*[!0-9]*|??????*) echo "Invalid T3_PORT" >&2; exit 2;; esac
 if ((port > 65535)); then echo "Invalid T3_PORT" >&2; exit 2; fi
 case "$mode" in
-  install|status|pair) ;;
+  install|status|pair|headless) ;;
   desktop)
     if [[ $port != 9443 || -n ${T3CODE_HOME:-} || -n ${TAILSCALE_BIN:-} ]]; then
       echo 'Custom settings detected. Run bash Background.command directly in Terminal on the Mac with those settings.' >&2
@@ -16,7 +16,7 @@ case "$mode" in
     echo 'Continue in Terminal on the Mac desktop. The pairing token will appear there.'
     exec open -a Terminal "$(cd "$(dirname "$0")" && pwd)/Background.command"
     ;;
-  *) echo "Usage: bash Background.command [install|desktop|status|pair]" >&2; exit 2;;
+  *) echo "Usage: bash Background.command [install|desktop|status|pair|headless]" >&2; exit 2;;
 esac
 uid=$(id -u)
 if [[ $uid == 0 ]]; then echo 'Run as your regular macOS user, without sudo.' >&2; exit 1; fi
@@ -38,12 +38,13 @@ diagnose() {
   if [[ -f $plist ]]; then plutil -lint "$plist" || true; else echo 'T3 LaunchAgent file absent.'; fi
   # Never print a full launchctl dump. It can contain environment secrets.
   launchctl print "$job" 2>&1 | grep -E 'state =|last exit code =|pid =|Could not find' || true
+  if launchctl print "user/$uid/$label" >/dev/null 2>&1; then echo "T3 registered in user/$uid."; fi
   t3 service status || true
 }
 desktop_help() {
   echo "Sign in to the Mac desktop as $(id -un). A locked session is fine. SSH alone does not sign in to the desktop." >&2
   echo 'From a normal Terminal window outside tmux, run bash Background.command in this checkout.' >&2
-  echo 'Or run bash Background.command desktop to open it on the Mac display.' >&2
+  echo 'To stay in this shell, run bash Background.command headless.' >&2
 }
 if [[ $mode == status ]]; then
   diagnose
@@ -51,7 +52,80 @@ if [[ $mode == status ]]; then
   exit 0
 fi
 "$ts" status >/dev/null || { echo 'Connect Tailscale on the Mac first.'; exit 1; }
+# "pair" is also T3's own running-server check. Only a definite absence
+# permits starting another process. Keep all output, including tokens, in memory.
+pair_if_ready() {
+  local reply
+  if reply=$(t3 pair --tailscale --tailscale-serve-port "$port" --scope orchestration:read --scope orchestration:operate 2>&1); then
+    printf '%s\n' "$reply"
+    return 0
+  fi
+  case "$reply" in
+    *NoRunningServerError*|*"No running T3 Code server found"*) return 1;;
+    *) printf '%s\n' "$reply" >&2; exit 1;;
+  esac
+}
+userjob="user/$uid/$label"
+user_loaded() { launchctl print "$userjob" >/dev/null 2>&1; }
+start_user_agent() {
+  # The original T3 plist remains available for the next graphical login.
+  # Stage a copy outside LaunchAgents so it is never auto-loaded as a second job.
+  local stage
+  [[ -f $plist && -O $plist && ! -L $plist ]] || return 1
+  plutil -lint "$plist" >/dev/null || return 1
+  [[ $(plutil -extract Label raw -o - "$plist") == "$label" ]] || return 1
+  [[ $(plutil -extract EnvironmentVariables.T3CODE_HOME raw -o - "$plist") == "${T3CODE_HOME:-$HOME/.t3}" ]] || return 1
+  launchctl print "user/$uid" >/dev/null 2>&1 || return 1
+  stage=$(mktemp -d "$work/agent.XXXXXXXX") || return 1
+  local copy="$stage/$label.plist"
+  cp "$plist" "$copy" || return 1
+  plutil -remove LimitLoadToSessionType "$copy" 2>/dev/null || true
+  plutil -insert LimitLoadToSessionType -string Background "$copy" || return 1
+  plutil -lint "$copy" >/dev/null || return 1
+  echo "Starting T3 under user/$uid without opening a desktop application."
+  launchctl bootstrap "user/$uid" "$copy" || user_loaded
+}
+if [[ $mode == headless ]]; then
+  echo "Connecting to T3 through Tailscale HTTPS on $port. Keep the Token private."
+  if pair_if_ready; then
+    echo 'Paired endpoint ready. Reused the active server without changing its startup settings.'
+    exit 0
+  fi
+  work="$HOME/Library/Application Support/Tailtalk"
+  umask 077
+  mkdir -p "$work"
+  if loaded || user_loaded; then
+    echo 'T3 is already registered. Waiting for it to respond.'
+  elif start_user_agent; then
+    echo 'The background registration lasts for this user session. The original login agent is unchanged.'
+  else
+    if user_loaded || loaded; then
+      echo 'T3 was registered during setup. Waiting for it to respond.'
+    else
+      log=$(mktemp "$work/server.XXXXXXXX")
+      echo "Using a detached loopback server for this session. Log: $log"
+      echo 'This fallback has no automatic restart. After reboot, sign in to load the original T3 login agent.'
+      nohup t3 serve --host 127.0.0.1 --port 3773 </dev/null >"$log" 2>&1 &
+      child=$!
+      echo "Server PID: $child"
+    fi
+  fi
+  for i in {1..20}; do
+    sleep 2
+    if pair_if_ready; then
+      echo 'Enter the Token in Tailtalk. You can close Terminal.'
+      exit 0
+    fi
+    if [[ -n ${child:-} ]] && ! kill -0 "$child" 2>/dev/null; then break; fi
+  done
+  echo 'T3 did not become ready. Check bash Background.command status and any server log path above.' >&2
+  exit 1
+fi
 if [[ $mode == install ]]; then
+  if user_loaded && ! loaded; then
+    echo "A background agent is already loaded. Use bash Background.command headless to reconnect." >&2
+    exit 1
+  fi
   if ! has_desktop; then
     diagnose
     desktop_help
